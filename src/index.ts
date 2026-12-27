@@ -20,28 +20,41 @@ type Variables = {
 const app = new Hono<{ Bindings: Bindings; Variables: Variables }>()
 
 // ==========================================
-// 1. CORS (Wajib biar domain lain bisa fetch)
+// 1. CORS (Dinamis biar aman & anti Failed to fetch)
 // ==========================================
-// Endpoint publik (leads & baca blog) aman dibuka untuk semua domain
+const ALLOWED_ORIGINS = [
+  'https://admin.sorelabs.com',
+  'http://localhost:4321',
+]
+
 app.use('/api/leads/*', cors({ origin: '*' }))
 app.use('/api/content/*', cors({ origin: '*' }))
 
-// Endpoint admin dikunci ketat untuk dashboard admin kamu
 app.use(
   '/api/admin/*',
   cors({
-    origin: ['https://admin.sorelabs.com', 'http://localhost:4321'],
+    origin: (origin) => {
+      if (!origin) return ALLOWED_ORIGINS[0]
+      if (ALLOWED_ORIGINS.includes(origin) || origin.endsWith('.pages.dev')) {
+        return origin
+      }
+      return ALLOWED_ORIGINS[0]
+    },
     allowHeaders: ['Content-Type', 'x-owner-key', 'x-api-key'],
     allowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
   })
 )
 
+// Pastikan preflight OPTIONS selalu lolos
+app.options('/api/*', (c) => c.body(null, 204))
+
 // ==========================================
 // 2. MIDDLEWARE AUTH
 // ==========================================
 const requireOwner = async (c: any, next: any) => {
-  const ownerKey = c.req.header('x-owner-key')
-  if (!ownerKey || ownerKey !== c.env.OWNER_SECRET) {
+  const ownerKey = (c.req.header('x-owner-key') || '').trim()
+  const secret = (c.env.OWNER_SECRET || '').trim()
+  if (!ownerKey || !secret || ownerKey !== secret) {
     return c.json({ error: 'Unauthorized: invalid x-owner-key' }, 401)
   }
   c.set('isOwner', true)
@@ -50,14 +63,15 @@ const requireOwner = async (c: any, next: any) => {
 }
 
 const requireProjectOrOwner = async (c: any, next: any) => {
-  const ownerKey = c.req.header('x-owner-key')
-  if (ownerKey && ownerKey === c.env.OWNER_SECRET) {
+  const ownerKey = (c.req.header('x-owner-key') || '').trim()
+  const secret = (c.env.OWNER_SECRET || '').trim()
+  if (ownerKey && secret && ownerKey === secret) {
     c.set('isOwner', true)
     c.set('project', null)
     return next()
   }
 
-  const apiKey = c.req.header('x-api-key')
+  const apiKey = (c.req.header('x-api-key') || '').trim()
   if (!apiKey) return c.json({ error: 'Missing x-api-key or x-owner-key' }, 401)
 
   const project = await c.env.DB.prepare(
@@ -77,7 +91,7 @@ const requireProjectOrOwner = async (c: any, next: any) => {
 app.get('/', (c) => c.json({ ok: true, service: 'sore-api' }))
 
 // ==========================================
-// 3. PUBLIC: LEADS (Colok dari form landing page)
+// 3. PUBLIC: LEADS
 // ==========================================
 app.post('/api/leads/:slug', async (c) => {
   const slug = c.req.param('slug')
@@ -106,7 +120,7 @@ app.post('/api/leads/:slug', async (c) => {
 })
 
 // ==========================================
-// 4. PUBLIC: CONTENT / BLOG (Colok dari Astro frontend)
+// 4. PUBLIC: CONTENT / BLOG
 // ==========================================
 app.get('/api/content/:slug', async (c) => {
   const slug = c.req.param('slug')
