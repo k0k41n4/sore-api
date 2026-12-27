@@ -164,7 +164,22 @@ app.get('/api/content/:slug/:postSlug', async (c) => {
 })
 
 // ==========================================
-// 5. ADMIN / OWNER: Kelola Projects
+// 5. ADMIN / OWNER: Cek Role saat Login
+// ==========================================
+app.get('/api/admin/me', requireProjectOrOwner, (c) => {
+  const isOwner = c.get('isOwner')
+  const project = c.get('project')
+  return c.json({
+    ok: true,
+    role: isOwner ? 'owner' : 'tenant',
+    project: project
+      ? { id: project.id, slug: project.slug, name: project.name, features: project.features }
+      : null,
+  })
+})
+
+// ==========================================
+// 6. ADMIN / OWNER: Kelola Projects
 // ==========================================
 app.get('/api/admin/projects', requireOwner, async (c) => {
   const { results } = await c.env.DB.prepare(
@@ -190,8 +205,16 @@ app.post('/api/admin/projects', requireOwner, async (c) => {
   return c.json({ ok: true, slug, name, api_key: apiKey, features }, 201)
 })
 
+app.delete('/api/admin/projects/:id', requireOwner, async (c) => {
+  const id = c.req.param('id')
+  await c.env.DB.prepare('DELETE FROM leads WHERE project_id = ?').bind(id).run()
+  await c.env.DB.prepare('DELETE FROM posts WHERE project_id = ?').bind(id).run()
+  await c.env.DB.prepare('DELETE FROM projects WHERE id = ?').bind(id).run()
+  return c.json({ ok: true, deleted: id })
+})
+
 // ==========================================
-// 6. ADMIN / TENANT: Baca & Balas Leads
+// 7. ADMIN / TENANT: Baca, Balas & Hapus Leads
 // ==========================================
 app.get('/api/admin/leads', requireProjectOrOwner, async (c) => {
   const isOwner = c.get('isOwner')
@@ -235,8 +258,24 @@ app.patch('/api/admin/leads/:id', requireProjectOrOwner, async (c) => {
   return c.json({ ok: true, id })
 })
 
+app.delete('/api/admin/leads/:id', requireProjectOrOwner, async (c) => {
+  const id = c.req.param('id')
+  const isOwner = c.get('isOwner')
+  const project = c.get('project')
+
+  if (isOwner) {
+    await c.env.DB.prepare('DELETE FROM leads WHERE id = ?').bind(id).run()
+  } else {
+    await c.env.DB.prepare('DELETE FROM leads WHERE id = ? AND project_id = ?')
+      .bind(id, project!.id)
+      .run()
+  }
+
+  return c.json({ ok: true, deleted: id })
+})
+
 // ==========================================
-// 7. ADMIN / TENANT: Kelola Blog / Content
+// 8. ADMIN / TENANT: Kelola Blog / Content
 // ==========================================
 app.post('/api/admin/posts', requireProjectOrOwner, async (c) => {
   const { site, slug, title, body, status = 'published' } = await c.req.json()
