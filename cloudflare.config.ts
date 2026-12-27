@@ -1,18 +1,22 @@
-import { defineConfig } from 'cf/config'
+import { bindings, defineConfig } from 'cf/config'
 import * as entrypoint from './src/index.ts' with { type: 'cf-worker' }
 
 export default defineConfig({
   worker: {
-    name: 'back-hono-template',
+    name: 'sore-api',
     compatibilityDate: '2026-12-17',
     entrypoint,
     env: {
-      // Declare bindings here with `import { bindings, defineConfig } from 'cf/config'`.
-      // No options are needed for local development:
-      // MY_KV: bindings.kv(),
-      // MY_DB: bindings.d1(),
-      // MY_BUCKET: bindings.r2(),
-      // MY_VAR: bindings.text('my-variable'),
+      // Database D1 terpusat untuk projects, posts, dan leads
+      DB: bindings.d1(),
+
+      // Secret buat akses Owner / Admin API
+      // Set value aslinya di Cloudflare Dashboard / secret (jangan di-hardcode di Git!)
+      OWNER_SECRET: bindings.secret(),
+
+      // Opsional: aktifin kalau nanti mau kirim notif lead ke Telegram
+      // TELEGRAM_BOT_TOKEN: bindings.secret(),
+      // TELEGRAM_CHAT_ID: bindings.text(''),
     }
   }
 })
